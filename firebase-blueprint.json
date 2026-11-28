@@ -1,0 +1,566 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Verified administrator allowlist record used as authoritative RBAC source",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "email", "active"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Authenticated user profile with role, domain enrollment, and progress",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "photoURL": { "type": "string", "maxLength": 100000 },
+        "role": { "type": "string", "enum": ["student", "company", "admin"] },
+        "selectedDomain": { "type": "string", "maxLength": 120 },
+        "referralCode": { "type": "string", "maxLength": 32 },
+        "referredBy": { "type": "string", "maxLength": 32 },
+        "internshipStatus": { "type": "string", "enum": ["none", "agreement_pending", "active", "completed"] },
+        "internshipStartDate": { "type": "string", "maxLength": 40 },
+        "internshipEndDate": { "type": "string", "maxLength": 40 },
+        "progress": { "type": "number" },
+        "agreementAccepted": { "type": "boolean" },
+        "agreementAcceptedAt": { "type": "string", "maxLength": 40 },
+        "agreementVersion": { "type": "string", "maxLength": 32 },
+        "hasPaidPackage": { "type": "boolean" },
+        "paidPackageAt": { "type": "string", "maxLength": 40 },
+        "isSuspended": { "type": "boolean" },
+        "skills": { "type": "array" },
+        "bio": { "type": "string", "maxLength": 2000 },
+        "resumeUrl": { "type": "string", "maxLength": 2048 },
+        "githubProfileUrl": { "type": "string", "maxLength": 512 },
+        "linkedinProfileUrl": { "type": "string", "maxLength": 512 },
+        "consentShareProfile": { "type": "boolean" },
+        "consentShareResume": { "type": "boolean" },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "email", "name", "role"]
+    },
+    "EAgreement": {
+      "title": "EAgreement",
+      "description": "Binding intern acceptance record of internship code of conduct",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "agreementVersion": { "type": "string", "maxLength": 32 },
+        "agreementAccepted": { "type": "boolean" },
+        "acceptedAt": { "type": "string", "maxLength": 40 },
+        "ipAddress": { "type": "string", "maxLength": 64 },
+        "termsSummary": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["id", "userId", "userName", "userEmail", "agreementVersion", "agreementAccepted", "acceptedAt"]
+    },
+    "Domain": {
+      "title": "Domain",
+      "description": "Internship track configuration managed by administrators",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "slug": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "icon": { "type": "string", "maxLength": 64 },
+        "color": { "type": "string", "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "durationDays": { "type": "number" },
+        "tags": { "type": "array" },
+        "learningObjectives": { "type": "array" },
+        "prerequisites": { "type": "array" },
+        "assessmentRubric": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "name", "slug", "isActive"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Task project specification in a domain track",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "domain": { "type": "string", "maxLength": 128 },
+        "taskNumber": { "type": "number" },
+        "title": { "type": "string", "maxLength": 250 },
+        "objective": { "type": "string", "maxLength": 1500 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced", "Easy", "Hard"] },
+        "instructions": { "type": "array" },
+        "requirements": { "type": "array" },
+        "expectedOutput": { "type": "string", "maxLength": 1500 },
+        "submissionType": { "type": "string", "maxLength": 64 },
+        "verificationRequirement": { "type": "string", "maxLength": 500 },
+        "offerLetterRequired": { "type": "boolean" },
+        "offerLetterInstructions": { "type": "string", "maxLength": 1000 },
+        "offerLetterTemplateUrl": { "type": "string", "maxLength": 512 },
+        "offerLetterTemplateName": { "type": "string", "maxLength": 200 },
+        "resources": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "passingScore": { "type": "number" },
+        "maximumAttempts": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "domainId", "taskNumber", "title", "isActive"]
+    },
+    "TaskAssignment": {
+      "title": "TaskAssignment",
+      "description": "Randomized or admin-assigned milestone task allocation for a student",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "domainName": { "type": "string", "maxLength": 160 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "taskTitle": { "type": "string", "maxLength": 250 },
+        "taskNumber": { "type": "number" },
+        "level": { "type": "string", "maxLength": 32 },
+        "progressionLevel": { "type": "string", "maxLength": 64 },
+        "assignedAt": { "type": "string", "maxLength": 40 },
+        "dueAt": { "type": "string", "maxLength": 40 },
+        "assignmentSource": { "type": "string", "enum": ["random_engine", "manual_admin"] },
+        "reassignmentReason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["assigned", "submitted", "approved", "revision_required", "rejected"] }
+      },
+      "required": ["id", "studentId", "domainId", "taskId", "taskNumber", "status"]
+    },
+    "Internship": {
+      "title": "Internship",
+      "description": "Student active internship enrollment and admin-verified milestone progress",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "domainName": { "type": "string", "maxLength": 160 },
+        "domainSlug": { "type": "string", "maxLength": 128 },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "progress": { "type": "number" },
+        "currentTask": { "type": "number" },
+        "completedTasks": { "type": "array" },
+        "task1VerificationCompleted": { "type": "boolean" },
+        "task1ProjectCompleted": { "type": "boolean" },
+        "capstoneSubmitted": { "type": "boolean" },
+        "capstoneApproved": { "type": "boolean" },
+        "capstoneId": { "type": "string", "maxLength": 128 },
+        "certificateEligible": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "userId", "domainId", "domainName", "startDate", "endDate", "status", "progress", "currentTask", "completedTasks"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Intern task submission and admin verification outcome",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "assignmentId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "domainName": { "type": "string", "maxLength": 160 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectTitle": { "type": "string", "maxLength": 250 },
+        "taskNumber": { "type": "number" },
+        "level": { "type": "string", "maxLength": 32 },
+        "progressionLevel": { "type": "string", "maxLength": 64 },
+        "version": { "type": "number" },
+        "attemptNumber": { "type": "number" },
+        "submissionType": { "type": "string", "maxLength": 64 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "textResponse": { "type": "string", "maxLength": 50000 },
+        "codeSnippet": { "type": "string", "maxLength": 50000 },
+        "githubUrl": { "type": "string", "maxLength": 1024 },
+        "repositoryURL": { "type": "string", "maxLength": 1024 },
+        "projectUrl": { "type": "string", "maxLength": 1024 },
+        "demoURL": { "type": "string", "maxLength": 1024 },
+        "driveURL": { "type": "string", "maxLength": 1024 },
+        "pdfUrl": { "type": "string", "maxLength": 1024 },
+        "imageUrl": { "type": "string", "maxLength": 1024 },
+        "fileUrls": { "type": "array" },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "fileDataUri": { "type": "string", "maxLength": 950000 },
+        "fileType": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 20000 },
+        "task1VerificationType": { "type": "string", "enum": ["letter", "social", "offer_letter"] },
+        "offerLetterUrl": { "type": "string", "maxLength": 1024 },
+        "offerLetterFileName": { "type": "string", "maxLength": 255 },
+        "offerLetterDataUri": { "type": "string", "maxLength": 950000 },
+        "letterFileUrl": { "type": "string", "maxLength": 1024 },
+        "socialProofUrl": { "type": "string", "maxLength": 1024 },
+        "linkedinVerified": { "type": "boolean" },
+        "linkedinProofUrl": { "type": "string", "maxLength": 1024 },
+        "youtubeChannelChecked": { "type": "boolean" },
+        "youtubeProofText": { "type": "string", "maxLength": 200 },
+        "youtubeSubscribeProof": { "type": "string", "maxLength": 200 },
+        "youtubeScreenshotUrl": { "type": "string", "maxLength": 950000 },
+        "youtubeScreenshotFileName": { "type": "string", "maxLength": 255 },
+        "status": { "type": "string", "enum": ["pending_review", "evaluated", "passed", "revision_required", "submitted", "under_review", "approved", "rejected", "draft"] },
+        "isManuallyVerified": { "type": "boolean" },
+        "rubricScore": { "type": "number" },
+        "rubricFeedback": { "type": "string", "maxLength": 5000 },
+        "adminFeedback": { "type": "string", "maxLength": 5000 },
+        "decisionReason": { "type": "string", "maxLength": 2000 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "verifiedByAdminName": { "type": "string", "maxLength": 120 },
+        "verifiedByAdminId": { "type": "string", "maxLength": 128 },
+        "evaluationId": { "type": "string", "maxLength": 128 },
+        "isSuspicious": { "type": "boolean" },
+        "suspiciousReason": { "type": "string", "maxLength": 1000 },
+        "submittedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "userId", "taskNumber", "status", "submittedAt"]
+    },
+    "Evaluation": {
+      "title": "Evaluation",
+      "description": "Verified rubric scoring record created exclusively by admin reviewers",
+      "type": "object",
+      "properties": {
+        "evaluationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submissionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "taskTitle": { "type": "string", "maxLength": 250 },
+        "taskNumber": { "type": "number" },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "domainName": { "type": "string", "maxLength": 160 },
+        "difficulty": { "type": "string", "maxLength": 32 },
+        "totalScore": { "type": "number" },
+        "criteriaScores": { "type": "object" },
+        "requirementResults": { "type": "array" },
+        "strengths": { "type": "array" },
+        "weaknesses": { "type": "array" },
+        "detectedIssues": { "type": "array" },
+        "improvementSuggestions": { "type": "array" },
+        "confidence": { "type": "number" },
+        "status": { "type": "string", "enum": ["passed", "revision_required"] },
+        "evaluatedAt": { "type": "string", "maxLength": 40 },
+        "evaluatorType": { "type": "string", "enum": ["AI", "ADMIN_OVERRIDE"] },
+        "earnedPoints": { "type": "number" },
+        "adminOverride": { "type": "object" }
+      },
+      "required": ["evaluationId", "submissionId", "userId", "taskId", "totalScore", "status", "evaluatedAt"]
+    },
+    "LeaderboardRecord": {
+      "title": "LeaderboardRecord",
+      "description": "Verified non-PII intern points and rankings updated exclusively by admin",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userPhoto": { "type": "string", "maxLength": 100000 },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "domainName": { "type": "string", "maxLength": 160 },
+        "totalPoints": { "type": "number" },
+        "tasksCompleted": { "type": "number" },
+        "averageScore": { "type": "number" },
+        "beginnerCompleted": { "type": "number" },
+        "intermediateCompleted": { "type": "number" },
+        "advancedCompleted": { "type": "number" },
+        "badges": { "type": "array" },
+        "rank": { "type": "number" },
+        "weeklyPoints": { "type": "number" },
+        "monthlyPoints": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["userId", "userName", "totalPoints", "tasksCompleted", "averageScore", "rank", "updatedAt"]
+    },
+    "CapstoneProject": {
+      "title": "CapstoneProject",
+      "description": "Final integrated capstone project deliverables and admin review outcome",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enrollmentId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "studentEmail": { "type": "string", "maxLength": 254 },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "domainName": { "type": "string", "maxLength": 160 },
+        "taskId": { "type": "string", "maxLength": 128 },
+        "proposal": { "type": "string", "maxLength": 10000 },
+        "repositoryUrl": { "type": "string", "maxLength": 1024 },
+        "demoUrl": { "type": "string", "maxLength": 1024 },
+        "driveUrl": { "type": "string", "maxLength": 1024 },
+        "documentationUrl": { "type": "string", "maxLength": 1024 },
+        "videoDemoUrl": { "type": "string", "maxLength": 1024 },
+        "deliverablesSummary": { "type": "string", "maxLength": 10000 },
+        "rubricScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "under_review", "approved", "revision_required", "rejected"] },
+        "adminFeedback": { "type": "string", "maxLength": 5000 },
+        "submittedAt": { "type": "string", "maxLength": 40 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "studentId", "domainId", "taskId", "status", "submittedAt"]
+    },
+    "Package": {
+      "title": "Package",
+      "description": "Completion package configuration managed by administrators",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "price": { "type": "number" },
+        "originalPrice": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "features": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "title", "price", "currency", "isActive"]
+    },
+    "PackageBenefit": {
+      "title": "PackageBenefit",
+      "description": "Completion package benefit item managed by administrators",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "icon": { "type": "string", "maxLength": 64 },
+        "imageUrl": { "type": "string", "maxLength": 500000 },
+        "fileUrl": { "type": "string", "maxLength": 900000 },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "fileType": { "type": "string", "maxLength": 100 },
+        "resourceLink": { "type": "string", "maxLength": 1024 },
+        "isActive": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "title", "description", "isActive", "order"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global platform evaluation and progression settings",
+      "type": "object",
+      "properties": {
+        "tasksPerLevel": { "type": "object" },
+        "passingScore": { "type": "number" },
+        "crossStudentBalancing": { "type": "boolean" }
+      },
+      "required": ["tasksPerLevel", "passingScore", "crossStudentBalancing"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Issued completion or appreciation credential",
+      "type": "object",
+      "properties": {
+        "certificateId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "internshipDomain": { "type": "string", "maxLength": 160 },
+        "internshipTitle": { "type": "string", "maxLength": 250 },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "completionDate": { "type": "string", "maxLength": 40 },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "type": { "type": "string", "enum": ["Completion", "Appreciation"] },
+        "grade": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["valid", "revoked"] }
+      },
+      "required": ["certificateId", "userId", "studentName", "internshipDomain", "type", "status"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Student referral tracking record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerCode": { "type": "string", "maxLength": 32 },
+        "referredUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredEmail": { "type": "string", "maxLength": 254 },
+        "referredName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["signed_up", "purchased"] },
+        "rewardAmount": { "type": "number" },
+        "rewardPaid": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "paidAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "referrerUid", "referredUid", "status", "rewardAmount", "rewardPaid"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "type": { "type": "string", "enum": ["task_unlocked", "submission_received", "submission_approved", "submission_rejected", "deadline", "completed", "reward", "internship_started"] },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "link": { "type": "string", "maxLength": 512 }
+      },
+      "required": ["id", "userId", "title", "message", "type", "isRead", "createdAt"]
+    },
+    "LearningResource": {
+      "title": "LearningResource",
+      "description": "Curated domain learning resource",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "url": { "type": "string", "maxLength": 1024 },
+        "domainId": { "type": "string", "maxLength": 128 },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "title", "url"]
+    },
+    "InterviewQuestion": {
+      "title": "InterviewQuestion",
+      "description": "Interview question bank item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "maxLength": 80 },
+        "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
+        "question": { "type": "string", "maxLength": 2000 },
+        "answer": { "type": "string", "maxLength": 8000 },
+        "explanation": { "type": "string", "maxLength": 4000 },
+        "sampleCode": { "type": "string", "maxLength": 10000 }
+      },
+      "required": ["id", "category", "difficulty", "question", "answer"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit log entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 254 },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "previousScore": { "type": "number" },
+        "newScore": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "metadata": { "type": "object" },
+        "timestamp": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "adminId", "action", "targetType", "targetId", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/adminUsers/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Verified administrator UID allowlist"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles and internship status"
+    },
+    "/e_agreements/{agreementId}": {
+      "schema": { "$ref": "#/entities/EAgreement" },
+      "description": "Signed internship agreements"
+    },
+    "/domains/{domainId}": {
+      "schema": { "$ref": "#/entities/Domain" },
+      "description": "Internship track definitions"
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Domain task/project bank"
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Published task definitions"
+    },
+    "/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/TaskAssignment" },
+      "description": "Per-student task allocations"
+    },
+    "/internships/{internshipId}": {
+      "schema": { "$ref": "#/entities/Internship" },
+      "description": "Student internship enrollment and progress"
+    },
+    "/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Student task deliverable submissions and admin reviews"
+    },
+    "/evaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/Evaluation" },
+      "description": "Admin-created task rubric evaluations"
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardRecord" },
+      "description": "Admin-maintained student rankings without PII"
+    },
+    "/capstones/{capstoneId}": {
+      "schema": { "$ref": "#/entities/CapstoneProject" },
+      "description": "Student capstone project records"
+    },
+    "/packages/{packageId}": {
+      "schema": { "$ref": "#/entities/Package" },
+      "description": "Completion package configuration"
+    },
+    "/packageBenefits/{benefitId}": {
+      "schema": { "$ref": "#/entities/PackageBenefit" },
+      "description": "Completion package benefits"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Platform evaluation rules and settings"
+    },
+    "/certificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Issued completion and appreciation credentials"
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Referral tracking records"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Per-user notifications"
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/LearningResource" },
+      "description": "Curated learning resources"
+    },
+    "/interviewQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/InterviewQuestion" },
+      "description": "Interview question bank items"
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin audit logs"
+    }
+  }
+}

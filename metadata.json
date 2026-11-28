@@ -1,0 +1,6 @@
+{
+  "name": "VirIntern - Virtual Internship Platform",
+  "description": "Gain practical project experience with structured virtual internships, verified certificates, and career resources.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1125 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // BASE HELPER FUNCTIONS
+    // =========================================================================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptNum(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptList(data, key, maxItems) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxItems);
+    }
+
+    function isOptMap(data, key, maxKeys) {
+      return !(key in data) || (data[key] is map && data[key].size() <= maxKeys);
+    }
+
+    function isIsoTimestamp(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null
+        && request.auth.uid != null
+        && request.auth.uid.size() > 0
+        && (
+          !('firebase' in request.auth.token)
+          || !('sign_in_provider' in request.auth.token.firebase)
+          || request.auth.token.firebase.sign_in_provider != 'anonymous'
+        );
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Admin authorization relies ONLY on verified admin identity or /adminUsers/{uid},
+    // NEVER on the user-editable users/{uid}.role field.
+    function isAdmin() {
+      return isAuthenticated() && (
+        (exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid))
+          && get(/databases/$(database)/documents/adminUsers/$(request.auth.uid)).data.get('active', false) == true) ||
+        request.auth.uid == 'fEzJGHdgeASWWwE86wkUqhJ2Vs92' ||
+        (request.auth.token.get('email_verified', false) == true
+          && request.auth.token.get('email', '') is string
+          && request.auth.token.get('email', '').lower() in ['preethamirl@gmail.com', 'preethu1845@gmail.com'])
+      );
+    }
+
+    // =========================================================================
+    // SCHEMA & FIELD VALIDATORS
+    // =========================================================================
+
+    function isValidAdminUser(data, adminId) {
+      return data.keys().hasOnly([
+          'uid', 'email', 'name', 'active', 'grantedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['uid', 'email', 'active'])
+        && isValidId(data.uid)
+        && data.uid == adminId
+        && isNonEmptyStr(data.email, 254)
+        && data.active is bool
+        && isOptStr(data, 'name', 120)
+        && isOptStr(data, 'grantedBy', 128)
+        && isOptStr(data, 'createdAt', 40)
+        && isOptStr(data, 'updatedAt', 40);
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasOnly([
+          'uid', 'name', 'email', 'photoURL', 'role', 'selectedDomain',
+          'referralCode', 'referredBy', 'internshipStatus',
+          'internshipStartDate', 'internshipEndDate', 'progress',
+          'agreementAccepted', 'agreementAcceptedAt', 'agreementVersion',
+          'hasPaidPackage', 'paidPackageAt', 'isSuspended', 'skills', 'bio',
+          'resumeUrl', 'githubProfileUrl', 'linkedinProfileUrl',
+          'consentShareProfile', 'consentShareResume', 'companyId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['uid', 'email', 'name', 'role'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && isNonEmptyStr(data.name, 120)
+        && isNonEmptyStr(data.email, 254)
+        && data.role in ['student', 'company', 'admin']
+        && isOptStr(data, 'photoURL', 100000)
+        && isOptStr(data, 'selectedDomain', 120)
+        && isOptStr(data, 'referralCode', 32)
+        && isOptStr(data, 'referredBy', 32)
+        && (!('internshipStatus' in data) || data.internshipStatus in ['none', 'agreement_pending', 'active', 'completed'])
+        && isOptStr(data, 'internshipStartDate', 40)
+        && isOptStr(data, 'internshipEndDate', 40)
+        && isOptNum(data, 'progress', 0, 100)
+        && isOptBool(data, 'agreementAccepted')
+        && isOptStr(data, 'agreementAcceptedAt', 40)
+        && isOptStr(data, 'agreementVersion', 32)
+        && isOptBool(data, 'hasPaidPackage')
+        && isOptStr(data, 'paidPackageAt', 40)
+        && isOptBool(data, 'isSuspended')
+        && isOptList(data, 'skills', 50)
+        && isOptStr(data, 'bio', 2000)
+        && isOptStr(data, 'resumeUrl', 2048)
+        && isOptStr(data, 'githubProfileUrl', 512)
+        && isOptStr(data, 'linkedinProfileUrl', 512)
+        && isOptBool(data, 'consentShareProfile')
+        && isOptBool(data, 'consentShareResume')
+        && isOptStr(data, 'companyId', 128)
+        && isOptStr(data, 'createdAt', 40)
+        && isOptStr(data, 'updatedAt', 40);
+    }
+
+    function internUserProgressValid(userId) {
+      return incoming().get('progress', 0) == 0
+        || incoming().get('progress', 0) == existing().get('progress', 0)
+        || (exists(/databases/$(database)/documents/internships/$(userId))
+          && get(/databases/$(database)/documents/internships/$(userId)).data.progress == incoming().get('progress', 0));
+    }
+
+    function internUserStatusValid(userId) {
+      return incoming().get('internshipStatus', 'none') != 'completed'
+        || existing().get('internshipStatus', 'none') == 'completed'
+        || (exists(/databases/$(database)/documents/internships/$(userId))
+          && get(/databases/$(database)/documents/internships/$(userId)).data.progress == 100);
+    }
+
+    function isValidEAgreement(data, agreementId) {
+      return data.keys().hasOnly([
+          'id', 'userId', 'userName', 'userEmail', 'agreementVersion',
+          'agreementAccepted', 'acceptedAt', 'ipAddress', 'termsSummary'
+        ])
+        && data.keys().hasAll([
+          'id', 'userId', 'userName', 'userEmail', 'agreementVersion',
+          'agreementAccepted', 'acceptedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == agreementId
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.userName, 120)
+        && isNonEmptyStr(data.userEmail, 254)
+        && isNonEmptyStr(data.agreementVersion, 32)
+        && data.agreementAccepted == true
+        && isIsoTimestamp(data.acceptedAt)
+        && isOptStr(data, 'ipAddress', 64)
+        && isOptStr(data, 'termsSummary', 1000);
+    }
+
+    function isValidDomain(data, domainId) {
+      return data.keys().hasOnly([
+          'id', 'name', 'slug', 'description', 'icon', 'color', 'isActive',
+          'durationDays', 'tags', 'learningObjectives', 'prerequisites',
+          'assessmentRubric', 'createdAt'
+        ])
+        && data.keys().hasAll(['id', 'name', 'slug', 'isActive'])
+        && isValidId(data.id)
+        && data.id == domainId
+        && isNonEmptyStr(data.name, 160)
+        && isNonEmptyStr(data.slug, 128)
+        && data.isActive is bool
+        && isOptStr(data, 'description', 2000)
+        && isOptStr(data, 'icon', 64)
+        && isOptStr(data, 'color', 100)
+        && isOptNum(data, 'durationDays', 1, 365)
+        && isOptList(data, 'tags', 30)
+        && isOptList(data, 'learningObjectives', 30)
+        && isOptList(data, 'prerequisites', 30)
+        && isOptStr(data, 'assessmentRubric', 1000)
+        && isOptStr(data, 'createdAt', 40);
+    }
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasOnly([
+          'id', 'taskId', 'domainId', 'domain', 'taskNumber', 'title',
+          'objective', 'description', 'difficulty', 'level', 'progressionLevel',
+          'instructions', 'requirements', 'learningObjectives', 'prerequisites',
+          'requiredTools', 'expectedOutput', 'submissionType',
+          'allowedSubmissionTypes', 'evaluationRubric', 'verificationRequirement',
+          'offerLetterRequired', 'offerLetterInstructions',
+          'offerLetterTemplateUrl', 'offerLetterTemplateName', 'rubric',
+          'rubricCriteria', 'estimatedDuration', 'tags', 'version', 'status',
+          'resources', 'isActive', 'passingScore', 'maximumAttempts',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['id', 'domainId', 'taskNumber', 'title', 'isActive'])
+        && isValidId(data.id)
+        && data.id == projectId
+        && isNonEmptyStr(data.domainId, 128)
+        && data.taskNumber is number && data.taskNumber >= 1 && data.taskNumber <= 10
+        && isNonEmptyStr(data.title, 250)
+        && data.isActive is bool
+        && isOptStr(data, 'taskId', 128)
+        && isOptStr(data, 'domain', 128)
+        && isOptStr(data, 'objective', 1500)
+        && isOptStr(data, 'description', 4000)
+        && (!('difficulty' in data) || data.difficulty in ['Beginner', 'Intermediate', 'Advanced', 'Easy', 'Hard'])
+        && isOptStr(data, 'level', 32)
+        && isOptStr(data, 'progressionLevel', 64)
+        && isOptList(data, 'instructions', 40)
+        && isOptList(data, 'requirements', 40)
+        && isOptList(data, 'learningObjectives', 30)
+        && isOptList(data, 'prerequisites', 30)
+        && isOptList(data, 'requiredTools', 30)
+        && isOptStr(data, 'expectedOutput', 1500)
+        && isOptStr(data, 'submissionType', 64)
+        && isOptList(data, 'allowedSubmissionTypes', 20)
+        && isOptMap(data, 'evaluationRubric', 20)
+        && isOptStr(data, 'verificationRequirement', 500)
+        && isOptBool(data, 'offerLetterRequired')
+        && isOptStr(data, 'offerLetterInstructions', 1000)
+        && isOptStr(data, 'offerLetterTemplateUrl', 512)
+        && isOptStr(data, 'offerLetterTemplateName', 200)
+        && isOptStr(data, 'rubric', 2000)
+        && isOptList(data, 'rubricCriteria', 20)
+        && isOptStr(data, 'estimatedDuration', 64)
+        && isOptList(data, 'tags', 30)
+        && isOptStr(data, 'version', 32)
+        && (!('status' in data) || data.status in ['draft', 'approved', 'published', 'archived'])
+        && isOptList(data, 'resources', 30)
+        && isOptNum(data, 'passingScore', 0, 100)
+        && isOptNum(data, 'maximumAttempts', 1, 20)
+        && isOptStr(data, 'createdAt', 40)
+        && isOptStr(data, 'updatedAt', 40);
+    }
+
+    function isValidAssignment(data, assignmentId) {
+      return data.keys().hasOnly([
+          'id', 'studentId', 'studentName', 'studentEmail', 'domainId',
+          'domainName', 'taskId', 'taskTitle', 'taskNumber', 'level',
+          'progressionLevel', 'assignedAt', 'dueAt', 'assignmentSource',
+          'reassignmentReason', 'status'
+        ])
+        && data.keys().hasAll(['id', 'studentId', 'domainId', 'taskId', 'taskNumber', 'status'])
+        && isValidId(data.id)
+        && data.id == assignmentId
+        && isValidId(data.studentId)
+        && isNonEmptyStr(data.domainId, 128)
+        && isNonEmptyStr(data.taskId, 128)
+        && data.taskNumber is number && data.taskNumber >= 1 && data.taskNumber <= 10
+        && data.status in ['assigned', 'submitted', 'approved', 'revision_required', 'rejected']
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'studentEmail', 254)
+        && isOptStr(data, 'domainName', 160)
+        && isOptStr(data, 'taskTitle', 250)
+        && isOptStr(data, 'level', 32)
+        && isOptStr(data, 'progressionLevel', 64)
+        && isOptStr(data, 'assignedAt', 40)
+        && isOptStr(data, 'dueAt', 40)
+        && (!('assignmentSource' in data) || data.assignmentSource in ['random_engine', 'manual_admin'])
+        && isOptStr(data, 'reassignmentReason', 500);
+    }
+
+    function isValidInternship(data) {
+      return data.keys().hasOnly([
+          'id', 'userId', 'domainId', 'domainName', 'domainSlug',
+          'startDate', 'endDate', 'status', 'progress', 'currentTask',
+          'completedTasks', 'task1VerificationCompleted',
+          'task1ProjectCompleted', 'capstoneSubmitted', 'capstoneApproved',
+          'capstoneId', 'certificateEligible', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'id', 'userId', 'domainId', 'domainName', 'startDate', 'endDate',
+          'status', 'progress', 'currentTask', 'completedTasks'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.domainId, 128)
+        && isNonEmptyStr(data.domainName, 160)
+        && isOptStr(data, 'domainSlug', 128)
+        && isIsoTimestamp(data.startDate)
+        && isIsoTimestamp(data.endDate)
+        && data.status in ['active', 'completed']
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && data.currentTask is number && data.currentTask >= 1 && data.currentTask <= 6
+        && data.completedTasks is list && data.completedTasks.size() <= 10
+        && isOptBool(data, 'task1VerificationCompleted')
+        && isOptBool(data, 'task1ProjectCompleted')
+        && isOptBool(data, 'capstoneSubmitted')
+        && isOptBool(data, 'capstoneApproved')
+        && isOptStr(data, 'capstoneId', 128)
+        && isOptBool(data, 'certificateEligible')
+        && isOptStr(data, 'createdAt', 40)
+        && isOptStr(data, 'updatedAt', 40);
+    }
+
+    function isValidSubmission(data, submissionId) {
+      return data.keys().hasOnly([
+          'id', 'submissionId', 'assignmentId', 'userId', 'userEmail',
+          'userName', 'domainId', 'domainName', 'taskId', 'projectId',
+          'projectTitle', 'taskNumber', 'level', 'progressionLevel',
+          'version', 'attemptNumber', 'submissionType', 'content',
+          'textResponse', 'codeSnippet', 'githubUrl', 'repositoryURL',
+          'projectUrl', 'demoURL', 'driveURL', 'pdfUrl', 'imageUrl',
+          'fileUrls', 'fileName', 'fileDataUri', 'fileType', 'notes',
+          'task1VerificationType', 'offerLetterUrl', 'offerLetterFileName',
+          'offerLetterDataUri', 'letterFileUrl', 'socialProofUrl',
+          'linkedinVerified', 'linkedinProofUrl', 'youtubeChannelChecked',
+          'youtubeProofText', 'youtubeSubscribeProof', 'youtubeScreenshotUrl',
+          'youtubeScreenshotFileName', 'status', 'isManuallyVerified',
+          'rubricScore', 'rubricFeedback', 'rubricEvaluations',
+          'geminiEvaluation', 'adminFeedback', 'decisionReason',
+          'reviewedBy', 'reviewedAt', 'verifiedByAdminName',
+          'verifiedByAdminId', 'evaluationId', 'isSuspicious',
+          'suspiciousReason', 'submittedAt'
+        ])
+        && data.keys().hasAll(['id', 'userId', 'taskNumber', 'status', 'submittedAt'])
+        && isValidId(data.id)
+        && data.id == submissionId
+        && isValidId(data.userId)
+        && data.taskNumber is number && data.taskNumber >= 1 && data.taskNumber <= 10
+        && data.status in [
+          'pending_review', 'evaluated', 'passed', 'revision_required',
+          'submitted', 'under_review', 'approved', 'rejected', 'draft'
+        ]
+        && isIsoTimestamp(data.submittedAt)
+        && isOptStr(data, 'submissionId', 128)
+        && isOptStr(data, 'assignmentId', 128)
+        && isOptStr(data, 'userEmail', 254)
+        && isOptStr(data, 'userName', 120)
+        && isOptStr(data, 'domainId', 128)
+        && isOptStr(data, 'domainName', 160)
+        && isOptStr(data, 'taskId', 128)
+        && isOptStr(data, 'projectId', 128)
+        && isOptStr(data, 'projectTitle', 250)
+        && isOptStr(data, 'level', 32)
+        && isOptStr(data, 'progressionLevel', 64)
+        && isOptNum(data, 'version', 1, 100)
+        && isOptNum(data, 'attemptNumber', 1, 100)
+        && isOptStr(data, 'submissionType', 64)
+        && isOptStr(data, 'content', 50000)
+        && isOptStr(data, 'textResponse', 50000)
+        && isOptStr(data, 'codeSnippet', 50000)
+        && isOptStr(data, 'githubUrl', 1024)
+        && isOptStr(data, 'repositoryURL', 1024)
+        && isOptStr(data, 'projectUrl', 1024)
+        && isOptStr(data, 'demoURL', 1024)
+        && isOptStr(data, 'driveURL', 1024)
+        && isOptStr(data, 'pdfUrl', 1024)
+        && isOptStr(data, 'imageUrl', 1024)
+        && isOptList(data, 'fileUrls', 20)
+        && isOptStr(data, 'fileName', 255)
+        && isOptStr(data, 'fileDataUri', 950000)
+        && isOptStr(data, 'fileType', 100)
+        && isOptStr(data, 'notes', 20000)
+        && (!('task1VerificationType' in data) || data.task1VerificationType in ['letter', 'social', 'offer_letter'])
+        && isOptStr(data, 'offerLetterUrl', 1024)
+        && isOptStr(data, 'offerLetterFileName', 255)
+        && isOptStr(data, 'offerLetterDataUri', 950000)
+        && isOptStr(data, 'letterFileUrl', 1024)
+        && isOptStr(data, 'socialProofUrl', 1024)
+        && isOptBool(data, 'linkedinVerified')
+        && isOptStr(data, 'linkedinProofUrl', 1024)
+        && isOptBool(data, 'youtubeChannelChecked')
+        && isOptStr(data, 'youtubeProofText', 200)
+        && isOptStr(data, 'youtubeSubscribeProof', 200)
+        && isOptStr(data, 'youtubeScreenshotUrl', 950000)
+        && isOptStr(data, 'youtubeScreenshotFileName', 255)
+        && isOptBool(data, 'isManuallyVerified')
+        && isOptNum(data, 'rubricScore', 0, 100)
+        && isOptStr(data, 'rubricFeedback', 5000)
+        && isOptList(data, 'rubricEvaluations', 20)
+        && isOptMap(data, 'geminiEvaluation', 20)
+        && isOptStr(data, 'adminFeedback', 5000)
+        && isOptStr(data, 'decisionReason', 2000)
+        && isOptStr(data, 'reviewedBy', 128)
+        && isOptStr(data, 'reviewedAt', 40)
+        && isOptStr(data, 'verifiedByAdminName', 120)
+        && isOptStr(data, 'verifiedByAdminId', 128)
+        && isOptStr(data, 'evaluationId', 128)
+        && isOptBool(data, 'isSuspicious')
+        && isOptStr(data, 'suspiciousReason', 1000);
+    }
+
+    function internSubmissionHasNoReviewFields(data) {
+      return !data.keys().hasAny([
+        'rubricScore', 'rubricFeedback', 'rubricEvaluations', 'geminiEvaluation',
+        'adminFeedback', 'decisionReason', 'reviewedBy', 'reviewedAt',
+        'verifiedByAdminName', 'verifiedByAdminId', 'evaluationId',
+        'isSuspicious', 'suspiciousReason'
+      ]) && data.get('isManuallyVerified', false) == false;
+    }
+
+    function internSubmissionPermittedUpdateKeys() {
+      return [
+        'submissionId', 'assignmentId', 'userEmail', 'userName', 'domainId',
+        'domainName', 'taskId', 'projectId', 'projectTitle', 'taskNumber',
+        'level', 'progressionLevel', 'version', 'attemptNumber',
+        'submissionType', 'content', 'textResponse', 'codeSnippet',
+        'githubUrl', 'repositoryURL', 'projectUrl', 'demoURL', 'driveURL',
+        'pdfUrl', 'imageUrl', 'fileUrls', 'fileName', 'fileDataUri',
+        'fileType', 'notes', 'task1VerificationType', 'offerLetterUrl',
+        'offerLetterFileName', 'offerLetterDataUri', 'letterFileUrl',
+        'socialProofUrl', 'linkedinVerified', 'linkedinProofUrl',
+        'youtubeChannelChecked', 'youtubeProofText', 'youtubeSubscribeProof',
+        'youtubeScreenshotUrl', 'youtubeScreenshotFileName',
+        'status', 'isManuallyVerified', 'submittedAt'
+      ];
+    }
+
+    function isValidEvaluation(data, evalId) {
+      return data.keys().hasOnly([
+          'evaluationId', 'submissionId', 'userId', 'userName', 'userEmail',
+          'taskId', 'taskTitle', 'taskNumber', 'domainId', 'domainName',
+          'difficulty', 'totalScore', 'criteriaScores', 'requirementResults',
+          'strengths', 'weaknesses', 'detectedIssues', 'improvementSuggestions',
+          'confidence', 'status', 'evaluatedAt', 'evaluatorType',
+          'earnedPoints', 'adminOverride'
+        ])
+        && data.keys().hasAll([
+          'evaluationId', 'submissionId', 'userId', 'taskId',
+          'totalScore', 'status', 'evaluatedAt'
+        ])
+        && isValidId(data.evaluationId)
+        && data.evaluationId == evalId
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.submissionId, 128)
+        && isNonEmptyStr(data.taskId, 128)
+        && data.totalScore is number && data.totalScore >= 0 && data.totalScore <= 100
+        && data.status in ['passed', 'revision_required']
+        && isIsoTimestamp(data.evaluatedAt)
+        && isOptStr(data, 'userName', 120)
+        && isOptStr(data, 'userEmail', 254)
+        && isOptStr(data, 'taskTitle', 250)
+        && isOptNum(data, 'taskNumber', 1, 10)
+        && isOptStr(data, 'domainId', 128)
+        && isOptStr(data, 'domainName', 160)
+        && isOptStr(data, 'difficulty', 32)
+        && isOptMap(data, 'criteriaScores', 20)
+        && isOptList(data, 'requirementResults', 40)
+        && isOptList(data, 'strengths', 30)
+        && isOptList(data, 'weaknesses', 30)
+        && isOptList(data, 'detectedIssues', 30)
+        && isOptList(data, 'improvementSuggestions', 30)
+        && isOptNum(data, 'confidence', 0, 100)
+        && (!('evaluatorType' in data) || data.evaluatorType in ['AI', 'ADMIN_OVERRIDE'])
+        && isOptNum(data, 'earnedPoints', 0, 5000)
+        && isOptMap(data, 'adminOverride', 10);
+    }
+
+    function isValidLeaderboard(data, lbUserId) {
+      return data.keys().hasOnly([
+          'userId', 'userName', 'userPhoto', 'domainId', 'domainName',
+          'totalPoints', 'tasksCompleted', 'averageScore',
+          'beginnerCompleted', 'intermediateCompleted', 'advancedCompleted',
+          'badges', 'rank', 'weeklyPoints', 'monthlyPoints', 'updatedAt'
+        ])
+        && data.keys().hasAll([
+          'userId', 'userName', 'totalPoints', 'tasksCompleted',
+          'averageScore', 'rank', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == lbUserId
+        && isNonEmptyStr(data.userName, 120)
+        && data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 100000
+        && data.tasksCompleted is number && data.tasksCompleted >= 0 && data.tasksCompleted <= 100
+        && data.averageScore is number && data.averageScore >= 0 && data.averageScore <= 100
+        && data.rank is number && data.rank >= 0 && data.rank <= 100000
+        && isIsoTimestamp(data.updatedAt)
+        && isOptStr(data, 'userPhoto', 100000)
+        && isOptStr(data, 'domainId', 128)
+        && isOptStr(data, 'domainName', 160)
+        && isOptNum(data, 'beginnerCompleted', 0, 50)
+        && isOptNum(data, 'intermediateCompleted', 0, 50)
+        && isOptNum(data, 'advancedCompleted', 0, 50)
+        && isOptList(data, 'badges', 30)
+        && isOptNum(data, 'weeklyPoints', 0, 100000)
+        && isOptNum(data, 'monthlyPoints', 0, 100000);
+    }
+
+    function isValidCapstone(data, capstoneId) {
+      return data.keys().hasOnly([
+          'id', 'enrollmentId', 'studentId', 'studentName', 'studentEmail',
+          'domainId', 'domainName', 'taskId', 'proposal', 'repositoryUrl',
+          'demoUrl', 'driveUrl', 'documentationUrl', 'videoDemoUrl',
+          'deliverablesSummary', 'rubricScore', 'status', 'adminFeedback',
+          'submittedAt', 'reviewedAt', 'reviewedBy'
+        ])
+        && data.keys().hasAll(['id', 'studentId', 'domainId', 'taskId', 'status', 'submittedAt'])
+        && isValidId(data.id)
+        && data.id == capstoneId
+        && isValidId(data.studentId)
+        && isNonEmptyStr(data.domainId, 128)
+        && isNonEmptyStr(data.taskId, 128)
+        && data.status in ['pending', 'under_review', 'approved', 'revision_required', 'rejected']
+        && isIsoTimestamp(data.submittedAt)
+        && isOptStr(data, 'enrollmentId', 128)
+        && isOptStr(data, 'studentName', 120)
+        && isOptStr(data, 'studentEmail', 254)
+        && isOptStr(data, 'domainName', 160)
+        && isOptStr(data, 'proposal', 10000)
+        && isOptStr(data, 'repositoryUrl', 1024)
+        && isOptStr(data, 'demoUrl', 1024)
+        && isOptStr(data, 'driveUrl', 1024)
+        && isOptStr(data, 'documentationUrl', 1024)
+        && isOptStr(data, 'videoDemoUrl', 1024)
+        && isOptStr(data, 'deliverablesSummary', 10000)
+        && isOptNum(data, 'rubricScore', 0, 100)
+        && isOptStr(data, 'adminFeedback', 5000)
+        && isOptStr(data, 'reviewedAt', 40)
+        && isOptStr(data, 'reviewedBy', 128);
+    }
+
+    function isValidPackage(data, packageId) {
+      return data.keys().hasOnly([
+          'id', 'title', 'price', 'originalPrice', 'currency',
+          'description', 'features', 'isActive', 'updatedAt'
+        ])
+        && data.keys().hasAll(['id', 'title', 'price', 'currency', 'isActive'])
+        && isValidId(data.id)
+        && data.id == packageId
+        && isNonEmptyStr(data.title, 200)
+        && data.price is number && data.price >= 0 && data.price <= 1000000
+        && isOptNum(data, 'originalPrice', 0, 1000000)
+        && isNonEmptyStr(data.currency, 10)
+        && isOptStr(data, 'description', 2000)
+        && isOptList(data, 'features', 30)
+        && data.isActive is bool
+        && isOptStr(data, 'updatedAt', 40);
+    }
+
+    function isValidPackageBenefit(data, benefitId) {
+      return data.keys().hasOnly([
+          'id', 'title', 'description', 'icon', 'imageUrl', 'fileUrl',
+          'fileName', 'fileType', 'resourceLink', 'isActive', 'order',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasAll(['id', 'title', 'description', 'isActive', 'order'])
+        && isValidId(data.id)
+        && data.id == benefitId
+        && isNonEmptyStr(data.title, 200)
+        && isNonEmptyStr(data.description, 2000)
+        && data.isActive is bool
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && isOptStr(data, 'icon', 64)
+        && isOptStr(data, 'imageUrl', 500000)
+        && isOptStr(data, 'fileUrl', 900000)
+        && isOptStr(data, 'fileName', 255)
+        && isOptStr(data, 'fileType', 100)
+        && isOptStr(data, 'resourceLink', 1024)
+        && isOptStr(data, 'createdAt', 40)
+        && isOptStr(data, 'updatedAt', 40);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasOnly(['tasksPerLevel', 'passingScore', 'crossStudentBalancing'])
+        && data.keys().hasAll(['tasksPerLevel', 'passingScore', 'crossStudentBalancing'])
+        && data.tasksPerLevel is map && data.tasksPerLevel.size() <= 10
+        && data.passingScore is number && data.passingScore >= 0 && data.passingScore <= 100
+        && data.crossStudentBalancing is bool;
+    }
+
+    function isValidCertificate(data, certId) {
+      return data.keys().hasOnly([
+          'certificateId', 'userId', 'studentName', 'internshipDomain',
+          'internshipTitle', 'startDate', 'completionDate', 'issueDate',
+          'type', 'grade', 'status'
+        ])
+        && data.keys().hasAll([
+          'certificateId', 'userId', 'studentName', 'internshipDomain', 'type', 'status'
+        ])
+        && isValidId(data.certificateId)
+        && data.certificateId == certId
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.studentName, 120)
+        && isNonEmptyStr(data.internshipDomain, 160)
+        && data.type in ['Completion', 'Appreciation']
+        && data.status in ['valid', 'revoked']
+        && isOptStr(data, 'internshipTitle', 250)
+        && isOptStr(data, 'startDate', 40)
+        && isOptStr(data, 'completionDate', 40)
+        && isOptStr(data, 'issueDate', 40)
+        && isOptStr(data, 'grade', 64);
+    }
+
+    function isValidReferral(data, refId) {
+      return data.keys().hasOnly([
+          'id', 'referrerUid', 'referrerCode', 'referredUid', 'referredEmail',
+          'referredName', 'status', 'rewardAmount', 'rewardPaid',
+          'createdAt', 'paidAt'
+        ])
+        && data.keys().hasAll([
+          'id', 'referrerUid', 'referredUid', 'status', 'rewardAmount', 'rewardPaid'
+        ])
+        && isValidId(data.id)
+        && data.id == refId
+        && isValidId(data.referrerUid)
+        && isValidId(data.referredUid)
+        && data.referrerUid != data.referredUid
+        && data.status in ['signed_up', 'purchased']
+        && data.rewardAmount is number && data.rewardAmount >= 0 && data.rewardAmount <= 100000
+        && data.rewardPaid is bool
+        && isOptStr(data, 'referrerCode', 32)
+        && isOptStr(data, 'referredEmail', 254)
+        && isOptStr(data, 'referredName', 120)
+        && isOptStr(data, 'createdAt', 40)
+        && isOptStr(data, 'paidAt', 40);
+    }
+
+    function isValidNotification(data, notifId) {
+      return data.keys().hasOnly([
+          'id', 'userId', 'title', 'message', 'type', 'isRead', 'createdAt', 'link'
+        ])
+        && data.keys().hasAll(['id', 'userId', 'title', 'message', 'type', 'isRead', 'createdAt'])
+        && isValidId(data.id)
+        && data.id == notifId
+        && isValidId(data.userId)
+        && isNonEmptyStr(data.title, 200)
+        && isNonEmptyStr(data.message, 2000)
+        && data.type in [
+          'task_unlocked', 'submission_received', 'submission_approved',
+          'submission_rejected', 'deadline', 'completed', 'reward',
+          'internship_started'
+        ]
+        && data.isRead is bool
+        && isIsoTimestamp(data.createdAt)
+        && isOptStr(data, 'link', 512);
+    }
+
+    function isValidResource(data, resourceId) {
+      return data.keys().hasOnly(['id', 'title', 'url', 'domainId', 'isActive'])
+        && data.keys().hasAll(['id', 'title', 'url'])
+        && isValidId(data.id)
+        && data.id == resourceId
+        && isNonEmptyStr(data.title, 200)
+        && isNonEmptyStr(data.url, 1024)
+        && isOptStr(data, 'domainId', 128)
+        && isOptBool(data, 'isActive');
+    }
+
+    function isValidInterviewQuestion(data, qId) {
+      return data.keys().hasOnly([
+          'id', 'category', 'difficulty', 'question', 'answer', 'explanation', 'sampleCode'
+        ])
+        && data.keys().hasAll(['id', 'category', 'difficulty', 'question', 'answer'])
+        && isValidId(data.id)
+        && data.id == qId
+        && isNonEmptyStr(data.category, 80)
+        && data.difficulty in ['Easy', 'Medium', 'Hard']
+        && isNonEmptyStr(data.question, 2000)
+        && isNonEmptyStr(data.answer, 8000)
+        && isOptStr(data, 'explanation', 4000)
+        && isOptStr(data, 'sampleCode', 10000);
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasOnly([
+          'id', 'adminId', 'actorId', 'adminEmail', 'actorEmail', 'action',
+          'targetType', 'targetId', 'previousScore', 'newScore', 'reason',
+          'metadata', 'timestamp'
+        ])
+        && data.keys().hasAll(['id', 'action', 'targetType', 'targetId', 'timestamp'])
+        && ('adminId' in data || 'actorId' in data)
+        && isValidId(data.id)
+        && data.id == logId
+        && isOptStr(data, 'adminId', 128)
+        && isOptStr(data, 'actorId', 128)
+        && isNonEmptyStr(data.action, 120)
+        && isNonEmptyStr(data.targetType, 64)
+        && isNonEmptyStr(data.targetId, 128)
+        && isIsoTimestamp(data.timestamp)
+        && isOptStr(data, 'adminEmail', 254)
+        && isOptStr(data, 'actorEmail', 254)
+        && isOptNum(data, 'previousScore', 0, 100)
+        && isOptNum(data, 'newScore', 0, 100)
+        && isOptStr(data, 'reason', 2000)
+        && isOptMap(data, 'metadata', 20);
+    }
+
+    // =========================================================================
+    // MASTER DEFAULT DENY
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // 1. VERIFIED ADMIN ALLOWLIST
+    // =========================================================================
+    match /adminUsers/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(adminId) && isValidAdminUser(incoming(), adminId);
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // =========================================================================
+    // 2. USERS COLLECTION (Strict Owner + Admin RBAC, Role/Progress Hardened)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAuthenticated()
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && (isAdmin() || (
+          request.auth.uid == userId
+          && incoming().role in ['student', 'company']
+          && incoming().get('isSuspended', false) == false
+          && incoming().get('progress', 0) == 0
+          && incoming().get('internshipStatus', 'none') in ['none', 'agreement_pending']
+        ));
+
+      allow update: if isAuthenticated()
+        && isValidId(userId)
+        && isValidUser(incoming(), userId)
+        && (isAdmin() || (
+          isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && incoming().get('isSuspended', false) == existing().get('isSuspended', false)
+          && internUserProgressValid(userId)
+          && internUserStatusValid(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'email', 'photoURL', 'selectedDomain', 'referralCode',
+            'referredBy', 'internshipStatus', 'internshipStartDate',
+            'internshipEndDate', 'progress', 'agreementAccepted',
+            'agreementAcceptedAt', 'agreementVersion', 'hasPaidPackage',
+            'paidPackageAt', 'skills', 'bio', 'resumeUrl', 'githubProfileUrl',
+            'linkedinProfileUrl', 'consentShareProfile', 'consentShareResume',
+            'companyId', 'updatedAt'
+          ])
+        ));
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // =========================================================================
+    // 3. E-AGREEMENTS COLLECTION
+    // =========================================================================
+    match /e_agreements/{agreementId} {
+      allow get: if isValidId(agreementId)
+        && ((isAuthenticated() && (existing().userId == request.auth.uid || agreementId == request.auth.uid)) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(agreementId)
+        && isValidEAgreement(incoming(), agreementId)
+        && (isAdmin() || (incoming().userId == request.auth.uid && agreementId == request.auth.uid));
+
+      allow update: if isAuthenticated()
+        && isValidId(agreementId)
+        && isValidEAgreement(incoming(), agreementId)
+        && (isAdmin() || (
+          existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && agreementId == request.auth.uid
+        ));
+
+      allow delete: if isAdmin() && isValidId(agreementId);
+    }
+
+    // =========================================================================
+    // 4. DOMAINS, PROJECTS & TASKS (Authenticated Read, Admin-Only Write)
+    // =========================================================================
+    match /domains/{domainId} {
+      allow get: if isAuthenticated() && isValidId(domainId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(domainId) && isValidDomain(incoming(), domainId);
+      allow delete: if isAdmin() && isValidId(domainId);
+    }
+
+    match /projects/{projectId} {
+      allow get: if isAuthenticated() && isValidId(projectId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(projectId) && isValidProject(incoming(), projectId);
+      allow delete: if isAdmin() && isValidId(projectId);
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isAuthenticated() && isValidId(taskId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(taskId) && isValidProject(incoming(), taskId);
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    // =========================================================================
+    // 5. TASK ASSIGNMENTS (Owner-Scoped Allocation, Protected Outcome Fields)
+    // =========================================================================
+    match /assignments/{assignmentId} {
+      allow get: if isValidId(assignmentId)
+        && ((isAuthenticated() && existing().studentId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.studentId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(assignmentId)
+        && isValidAssignment(incoming(), assignmentId)
+        && (isAdmin() || (
+          incoming().studentId == request.auth.uid
+          && incoming().status == 'assigned'
+          && incoming().get('assignmentSource', 'random_engine') == 'random_engine'
+        ));
+
+      allow update: if isAuthenticated()
+        && isValidId(assignmentId)
+        && isValidAssignment(incoming(), assignmentId)
+        && (isAdmin() || (
+          existing().studentId == request.auth.uid
+          && incoming().studentId == existing().studentId
+          && existing().status in ['assigned', 'revision_required']
+          && incoming().status in ['assigned', 'submitted']
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        ));
+
+      allow delete: if isAdmin() && isValidId(assignmentId);
+    }
+
+    // =========================================================================
+    // 6. INTERNSHIPS COLLECTION (Admin-Controlled Progress & Milestones)
+    // =========================================================================
+    match /internships/{internshipId} {
+      allow get: if isValidId(internshipId)
+        && ((isAuthenticated() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(internshipId)
+        && isValidInternship(incoming())
+        && (isAdmin() || (
+          incoming().userId == request.auth.uid
+          && (internshipId == request.auth.uid || internshipId == request.auth.uid + '_' + incoming().domainId)
+          && incoming().status == 'active'
+          && incoming().progress == 0
+          && incoming().currentTask == 1
+          && incoming().completedTasks.size() == 0
+          && incoming().get('task1VerificationCompleted', false) == false
+          && incoming().get('capstoneApproved', false) == false
+          && incoming().get('certificateEligible', false) == false
+        ));
+
+      allow update: if isAuthenticated()
+        && isValidId(internshipId)
+        && isValidInternship(incoming())
+        && (isAdmin() || (
+          existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && (internshipId == request.auth.uid || internshipId == request.auth.uid + '_' + incoming().domainId)
+          && (
+            (
+              // Metadata touch during submission (progress & milestones immutable)
+              incoming().progress == existing().progress
+              && incoming().currentTask == existing().currentTask
+              && incoming().completedTasks == existing().completedTasks
+              && incoming().status == existing().status
+              && incoming().get('task1VerificationCompleted', false) == existing().get('task1VerificationCompleted', false)
+              && incoming().get('capstoneApproved', false) == existing().get('capstoneApproved', false)
+              && incoming().get('certificateEligible', false) == existing().get('certificateEligible', false)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'updatedAt', 'capstoneSubmitted', 'capstoneId',
+                'task1VerificationCompleted'
+              ])
+            ) || (
+              // Domain restart / switch strictly resets progress back to 0%
+              incoming().status == 'active'
+              && incoming().progress == 0
+              && incoming().currentTask == 1
+              && incoming().completedTasks.size() == 0
+              && incoming().get('task1VerificationCompleted', false) == false
+              && incoming().get('capstoneApproved', false) == false
+              && incoming().get('certificateEligible', false) == false
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'id', 'domainId', 'domainName', 'domainSlug', 'startDate',
+                'endDate', 'status', 'progress', 'currentTask',
+                'completedTasks', 'task1VerificationCompleted', 'updatedAt'
+              ])
+            )
+          )
+        ));
+
+      allow delete: if isAdmin() && isValidId(internshipId);
+    }
+
+    // =========================================================================
+    // 7. SUBMISSIONS COLLECTION (Owner Submit Only; Admin Review & Marks Only)
+    // =========================================================================
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId)
+        && ((isAuthenticated() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming(), submissionId)
+        && (isAdmin() || (
+          incoming().userId == request.auth.uid
+          && incoming().status in ['submitted', 'pending_review', 'draft']
+          && internSubmissionHasNoReviewFields(incoming())
+        ));
+
+      allow update: if isAuthenticated()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming(), submissionId)
+        && (isAdmin() || (
+          existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && !(existing().status in ['approved', 'passed'])
+          && incoming().status in ['submitted', 'pending_review', 'draft']
+          && incoming().get('isManuallyVerified', false) == false
+          && incoming().diff(existing()).affectedKeys().hasOnly(internSubmissionPermittedUpdateKeys())
+        ));
+
+      allow delete: if isAdmin() && isValidId(submissionId);
+    }
+
+    // =========================================================================
+    // 8. EVALUATIONS COLLECTION (Owner Read, Strictly Admin-Only Write)
+    // =========================================================================
+    match /evaluations/{evaluationId} {
+      allow get: if isValidId(evaluationId)
+        && ((isAuthenticated() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow create, update: if isAdmin()
+        && isValidId(evaluationId)
+        && isValidEvaluation(incoming(), evaluationId);
+      allow delete: if isAdmin() && isValidId(evaluationId);
+    }
+
+    // =========================================================================
+    // 9. LEADERBOARD COLLECTION (Authenticated Read, Admin-Only Write, No PII)
+    // =========================================================================
+    match /leaderboard/{userId} {
+      allow get: if isAuthenticated() && isValidId(userId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(userId) && isValidLeaderboard(incoming(), userId);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // =========================================================================
+    // 10. CAPSTONES COLLECTION
+    // =========================================================================
+    match /capstones/{capstoneId} {
+      allow get: if isValidId(capstoneId)
+        && ((isAuthenticated() && existing().studentId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.studentId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(capstoneId)
+        && isValidCapstone(incoming(), capstoneId)
+        && (isAdmin() || (
+          incoming().studentId == request.auth.uid
+          && incoming().status == 'pending'
+          && !incoming().keys().hasAny(['rubricScore', 'adminFeedback', 'reviewedAt', 'reviewedBy'])
+        ));
+
+      allow update: if isAuthenticated()
+        && isValidId(capstoneId)
+        && isValidCapstone(incoming(), capstoneId)
+        && (isAdmin() || (
+          existing().studentId == request.auth.uid
+          && incoming().studentId == existing().studentId
+          && existing().status != 'approved'
+          && incoming().status == 'pending'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'proposal', 'repositoryUrl', 'demoUrl', 'driveUrl',
+            'documentationUrl', 'videoDemoUrl', 'deliverablesSummary',
+            'status', 'submittedAt'
+          ])
+        ));
+
+      allow delete: if isAdmin() && isValidId(capstoneId);
+    }
+
+    // =========================================================================
+    // 11. PACKAGES, BENEFITS & SETTINGS (Authenticated Read, Admin Write)
+    // =========================================================================
+    match /packages/{packageId} {
+      allow get: if isAuthenticated() && isValidId(packageId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(packageId) && isValidPackage(incoming(), packageId);
+      allow delete: if isAdmin() && isValidId(packageId);
+    }
+
+    match /packageBenefits/{benefitId} {
+      allow get: if isAuthenticated() && isValidId(benefitId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(benefitId) && isValidPackageBenefit(incoming(), benefitId);
+      allow delete: if isAdmin() && isValidId(benefitId);
+    }
+
+    match /settings/{settingId} {
+      allow get: if isAuthenticated() && isValidId(settingId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSettings(incoming());
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // =========================================================================
+    // 12. CERTIFICATES COLLECTION
+    // =========================================================================
+    match /certificates/{certificateId} {
+      // Unauthenticated verification uses Express /api/certificates/:certificateId
+      allow get: if isAuthenticated() && isValidId(certificateId);
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(certificateId)
+        && isValidCertificate(incoming(), certificateId)
+        && (isAdmin() || (
+          incoming().userId == request.auth.uid
+          && incoming().status == 'valid'
+          && exists(/databases/$(database)/documents/internships/$(request.auth.uid))
+          && get(/databases/$(database)/documents/internships/$(request.auth.uid)).data.progress == 100
+        ));
+
+      allow update, delete: if isAdmin() && isValidId(certificateId);
+    }
+
+    // =========================================================================
+    // 13. REFERRALS COLLECTION
+    // =========================================================================
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId)
+        && ((isAuthenticated() && (existing().referrerUid == request.auth.uid || existing().referredUid == request.auth.uid)) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.referrerUid == request.auth.uid)
+        || (isAuthenticated() && resource.data.referredUid == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(referralId)
+        && isValidReferral(incoming(), referralId)
+        && (isAdmin() || (
+          incoming().referredUid == request.auth.uid
+          && incoming().status == 'signed_up'
+          && incoming().rewardAmount == 0
+          && incoming().rewardPaid == false
+        ));
+
+      allow update, delete: if isAdmin() && isValidId(referralId);
+    }
+
+    // =========================================================================
+    // 14. NOTIFICATIONS COLLECTION
+    // =========================================================================
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && ((isAuthenticated() && existing().userId == request.auth.uid) || isAdmin());
+      allow list: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && isValidId(notificationId)
+        && isValidNotification(incoming(), notificationId)
+        && (isAdmin() || (
+          incoming().userId == request.auth.uid
+          && incoming().isRead == false
+        ));
+
+      allow update: if isAuthenticated()
+        && isValidId(notificationId)
+        && isValidNotification(incoming(), notificationId)
+        && (isAdmin() || (
+          existing().userId == request.auth.uid
+          && incoming().userId == existing().userId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+        ));
+
+      allow delete: if isAuthenticated()
+        && isValidId(notificationId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // =========================================================================
+    // 15. LEARNING RESOURCES & INTERVIEW QUESTIONS
+    // =========================================================================
+    match /resources/{resourceId} {
+      allow get: if isAuthenticated() && isValidId(resourceId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(resourceId) && isValidResource(incoming(), resourceId);
+      allow delete: if isAdmin() && isValidId(resourceId);
+    }
+
+    match /interviewQuestions/{questionId} {
+      allow get: if isAuthenticated() && isValidId(questionId);
+      allow list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidId(questionId) && isValidInterviewQuestion(incoming(), questionId);
+      allow delete: if isAdmin() && isValidId(questionId);
+    }
+
+    // =========================================================================
+    // 16. AUDIT LOGS COLLECTION (Admin Append-Only, Strictly Immutable)
+    // =========================================================================
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming(), logId);
+      allow update, delete: if false;
+    }
+  }
+}
